@@ -40,7 +40,7 @@ impl App {
         let values: Vec<_> = (self.m - 5..=self.m)
             .map(|m| {
                 let t = self.b.totals(m);
-                [t.income, t.spent, t.net(), self.b.balance(m)]
+                [t.income, t.spent, t.saved(), self.b.balance(m)]
             })
             .collect();
         let mut hi = 0i64;
@@ -154,7 +154,7 @@ impl App {
     pub fn ring(&self, ui: &mut Ui, income: bool) {
         let mut map = std::collections::BTreeMap::new();
         for r in self.b.rows.iter().filter(|r| {
-            r.active(self.m)
+            r.posted(self.m)
                 && if income {
                     r.kind == "Income"
                 } else {
@@ -318,8 +318,8 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 5.;
                     let n = (h + 32.) / 4.;
                     for (k, v) in [
-                        ("Savings rate", percent(t.net(), t.income)),
-                        ("EMI share", percent(t.emi, t.income)),
+                        ("Savings rate", percent(t.saved() - t.deposits, t.funds())),
+                        ("EMI share", percent(t.emi, t.funds())),
                         (
                             "Emergency coverage",
                             cover(self.b.fund(self.m), self.b.essential),
@@ -365,7 +365,7 @@ impl App {
                     for (s, v) in [
                         ("Income change", t.income - prev.income),
                         ("Expense change", t.spent - prev.spent),
-                        ("Savings change", t.net() - prev.net()),
+                        ("Savings change", t.saved() - prev.saved()),
                     ] {
                         row(ui, s, &self.cash(v));
                     }
@@ -377,9 +377,9 @@ impl App {
                 let mut peak = (0, self.m);
                 for k in self.m - 5..=self.m {
                     let x = self.b.totals(k);
-                    if x.income + x.spent > 0 {
+                    if x.funds() + x.spent + x.deposits > 0 {
                         count += 1;
-                        sum += x.net();
+                        sum += x.saved();
                         peak = peak.max((x.spent, k));
                     }
                 }

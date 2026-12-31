@@ -63,6 +63,7 @@ impl App {
         }
         let name = match kind {
             "Goal" => "savings goal",
+            "Saving" => "personal savings",
             "Lent" => "money lent",
             "Borrowed" => "money borrowed",
             "Emergency" => "emergency fund",

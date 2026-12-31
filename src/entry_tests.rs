@@ -120,6 +120,49 @@ fn click(app: &mut App, ctx: &Context, name: &str) {
 }
 
 #[test]
+fn savings_buttons_and_payday_budget_link_work_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    design::fonts(&ctx);
+    let mut app = App::new(dir.path().into());
+    app.page = 4;
+    click(&mut app, &ctx, "Edit opening savings");
+    app.setup.as_mut().unwrap()[0] = "1000".into();
+    click(&mut app, &ctx, "Save amounts");
+    click(&mut app, &ctx, "Add savings");
+    let e = app.draft.as_mut().unwrap();
+    assert_eq!(e.item.kind, "Saving");
+    e.item.name = "Existing cash".into();
+    e.fields[0] = "250".into();
+    click(&mut app, &ctx, "Save entry");
+    let mut app = App::new(dir.path().into());
+    assert_eq!(app.b.balance(now()), 125000);
+    assert_eq!(app.b.totals(now()).income, 0);
+    app.page = 1;
+    click(&mut app, &ctx, "Add income");
+    let e = app.draft.as_mut().unwrap();
+    e.item.name = "Test salary".into();
+    e.fields[0] = "50000".into();
+    click(&mut app, &ctx, "Monthly");
+    assert!(app.draft.as_ref().unwrap().item.for_next_month());
+    click(&mut app, &ctx, "Use month-end");
+    assert_eq!(app.draft.as_ref().unwrap().item.day, 31);
+    app.draft.as_mut().unwrap().item.day = day();
+    click(&mut app, &ctx, "Save entry");
+    let mut app = App::new(dir.path().into());
+    assert_eq!(app.b.available(now()), 0);
+    assert_eq!(app.b.available(now() + 1), 5000000);
+    let next = date(now() + 1).format("%b");
+    click(&mut app, &ctx, &format!("Set up {next} budget"));
+    assert_eq!((app.page, app.m), (3, now() + 1));
+    let draft = app.draft.as_ref().unwrap();
+    assert_eq!(draft.item.kind, "Budget");
+    assert_eq!(draft.item.start, now() + 1);
+    let app = App::new(dir.path().into());
+    assert_eq!(app.b.payday(chrono::Local::now().date_naive()), None);
+}
+
+#[test]
 fn every_entry_survives_restart_and_appears_on_its_board() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::new(dir.path().into());
@@ -130,6 +173,7 @@ fn every_entry_survives_restart_and_appears_on_its_board() {
         (3, "Budget"),
         (4, "Goal"),
         (4, "Emergency"),
+        (4, "Saving"),
         (5, "Bill"),
         (5, "Subscription"),
         (5, "Loan"),

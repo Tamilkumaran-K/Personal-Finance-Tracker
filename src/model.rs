@@ -72,6 +72,11 @@ pub struct Item {
     pub end: i32,
     pub day: u32,
     pub every: i32,
+    /// Monthly salary funds the following month by default. Other income
+    /// defaults to the month received. An explicit choice overrides the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spend_next: Option<bool>,
+    pub acknowledged_payday: i32,
     pub note: String,
     pub method: String,
     pub paid: BTreeSet<i32>,
@@ -81,12 +86,28 @@ pub struct Item {
     pub skip: BTreeSet<i32>,
 }
 impl Item {
+    pub fn for_next_month(&self) -> bool {
+        self.kind == "Income" && self.spend_next.unwrap_or(self.every == 1)
+    }
+    /// Schedule eligibility is separate from a credit actually being due.
+    pub fn credited_at(&self, m: i32, today: NaiveDate) -> bool {
+        self.kind == "Income"
+            && self.active(m)
+            && (self.every != 1 || date(m).with_day(self.day.clamp(1, days(m))).unwrap() <= today)
+    }
+    pub fn posted(&self, m: i32) -> bool {
+        if self.kind == "Income" {
+            self.credited_at(m, Local::now().date_naive())
+        } else {
+            self.active(m)
+        }
+    }
     pub fn active(&self, m: i32) -> bool {
         if self.skip.contains(&m) || m < self.start {
             return false;
         }
         match self.kind.as_str() {
-            "Goal" | "Emergency" | "Wish" | "Lent" | "Borrowed" => true,
+            "Goal" | "Emergency" | "Wish" | "Lent" | "Borrowed" | "Saving" => true,
             "Loan" if self.extra == 0 && !self.paid.contains(&m) => false,
             _ => {
                 (self.end == 0 || m <= self.end)
@@ -139,6 +160,11 @@ pub struct Book {
 #[derive(Default)]
 pub struct Totals {
     pub income: i64,
+    pub carried_in: i64,
+    pub held_for_next: i64,
+    pub deposits: i64,
+    pub pending_budget: i64,
+    pub unused_limits: i64,
     pub spent: i64,
     pub due: i64,
     pub budget: i64,
@@ -146,16 +172,45 @@ pub struct Totals {
     pub subs: i64,
 }
 impl Totals {
+    pub fn funds(&self) -> i64 {
+        self.income - self.held_for_next + self.carried_in
+    }
     pub fn net(&self) -> i64 {
-        self.income - self.spent
+        self.funds() - self.spent
+    }
+    pub fn funded_remainder(&self) -> i64 {
+        self.unused_limits.min((self.net() - self.due).max(0))
+    }
+    pub fn saved(&self) -> i64 {
+        self.net() - self.due - self.pending_budget + self.deposits
     }
 }
 impl Book {
     pub fn totals(&self, m: i32) -> Totals {
+        self.totals_at(m, Local::now().date_naive())
+    }
+    pub fn totals_at(&self, m: i32, today: NaiveDate) -> Totals {
         let mut t = Totals::default();
-        for r in self.rows.iter().filter(|r| r.active(m)) {
+        for r in &self.rows {
             if r.kind == "Income" {
-                t.income += r.amount
+                if r.credited_at(m, today) {
+                    t.income += r.amount;
+                    if r.for_next_month() {
+                        t.held_for_next += r.amount;
+                    }
+                }
+                // Look at the previous occurrence even if the series just ended
+                // or this month's credit has been skipped.
+                if r.for_next_month() && r.credited_at(m - 1, today) {
+                    t.carried_in += r.amount;
+                }
+                continue;
+            }
+            if !r.active(m) {
+                continue;
+            }
+            if r.kind == "Saving" && r.start == m {
+                t.deposits += r.amount;
             }
             if r.kind == "Budget" {
                 t.budget += r.amount
@@ -171,9 +226,20 @@ impl Book {
             }
             t.spent += r.out(m);
         }
+        // A budget is a limit on existing cash. Release its funded remainder
+        // once the month closes, without posting a second income transaction.
+        if t.budget > 0 {
+            t.unused_limits = self.budget_left(m).values().map(|n| (*n).max(0)).sum();
+        }
+        if date(m + 1) > today {
+            t.pending_budget = t.funded_remainder();
+        }
         t
     }
     pub fn balance(&self, m: i32) -> i64 {
+        self.balance_at(m, Local::now().date_naive())
+    }
+    pub fn balance_at(&self, m: i32, today: NaiveDate) -> i64 {
         let start = self
             .rows
             .iter()
@@ -181,14 +247,39 @@ impl Book {
             .filter(|&x| x >= 22800)
             .min()
             .unwrap_or(m);
-        self.opening + (start..=m).map(|k| self.totals(k).net()).sum::<i64>()
+        self.opening
+            + (start..=m)
+                .map(|k| self.totals_at(k, today).saved())
+                .sum::<i64>()
+    }
+    pub fn payday(&self, today: NaiveDate) -> Option<(usize, i32)> {
+        let month = today.year() * 12 + today.month0() as i32;
+        for m in [month, month - 1] {
+            for (i, r) in self.rows.iter().enumerate() {
+                if r.every == 1
+                    && r.acknowledged_payday < m
+                    && (m == month || r.for_next_month())
+                    && r.credited_at(m, today)
+                {
+                    return Some((i, m));
+                }
+            }
+        }
+        None
     }
     pub fn available(&self, m: i32) -> i64 {
         let t = self.totals(m);
         let future: i64 = self
             .rows
             .iter()
-            .filter(|x| x.kind == "Income" && x.active(m) && x.day > day() && m == now())
+            .filter(|x| {
+                x.kind == "Income"
+                    && x.every != 1
+                    && !x.for_next_month()
+                    && x.active(m)
+                    && x.day > day()
+                    && m == now()
+            })
             .map(|x| x.amount)
             .sum();
         t.net() - future - t.due - self.reserve_left(m)

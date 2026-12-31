@@ -26,6 +26,33 @@ For a recurring entry, use the monthly view to skip an occurrence or end the ser
 
 When you save an entry, the confirmation identifies the board and month. The displayed month changes if the saved entry belongs to another month. Earlier income can still affect total savings after its month has passed.
 
+## Salary and savings
+
+In **Income**, select **Monthly** and set the credit day. **Use month-end** chooses day 31, which moves to the last day in shorter months. The schedule appears in All entries and the calendar. Monthly income enters totals and reports only when the local credit date arrives.
+
+**Use for next month’s budget** defaults to on for monthly income, including existing monthly entries. Turn it off for income you spend in the same month. One-time and yearly income default to the month received. Editing the switch changes the whole series, including earlier months.
+
+| Date | What happens with a month-end salary |
+| --- | --- |
+| December 30 | The upcoming payment is scheduled. It adds nothing to income or spending funds. |
+| December 31 | The credit appears in December income. The app sets it aside for January and offers to open a January budget. |
+| January 1 | January’s spending funds include December pay. The next salary is still pending. |
+| January 31 | The January credit funds February. It does not increase January’s spending allowance. |
+
+The reminder is based on your schedule. Check your bank before spending. It appears in the unlocked app when due, including on the next launch if the app was closed. **Dismiss** or **Set up budget** acknowledges that occurrence. If a payment does not arrive, skip it in the Income board. Use a one-time entry to record the actual date and choose its budget month.
+
+### Add money you already saved
+
+* Use **Savings & goals → Edit opening savings** for the amount you held before your first tracked month.
+* Use **Add savings** for a named balance or separate deposit, with the month it became available. It counts once from that month onward. Exclude any amount already in opening savings or recorded income.
+* Use **Add goal** or **Emergency fund** to earmark part of your total. Assigning money to a goal does not add it to savings again.
+
+### At month-end
+
+The app matches expenses with category names. A ₹5,000 travel limit with ₹3,000 spent leaves ₹2,000. If enough cash remains after other expenses and outstanding bills, the app holds that ₹2,000 out of savings until the first day of the next month. It then includes the money in savings once. A budget limit alone cannot create savings.
+
+Monthly savings equal the funds for that month, less expenses, outstanding bills and pending budget money, plus separate savings deposits. Actual income and money available for spending can differ. Excel and CSV reports break out prior pay, funds held for next month, deposits, unpaid bills and budget amounts. Closed months recalculate if you correct old entries. Nothing is transferred between bank accounts.
+
 ## Quick Spend
 
 On Overview, select the purchase month and click + Quick Spend. Enter a description and amount, or try “Spent 10k on dresses”. A single number in a sentence can fill the amount. Check it before saving, especially if the description includes quantities. Choose the day and verify the suggested category. You can type your own or select an active budget. Suggestions use offline keyword matching and existing names. They can miss uncommon descriptions.
@@ -44,7 +71,7 @@ Analytics shows six months of unexpected spending. Expenses shows the saved spli
 2. In Income and Expenses, add your own named entries. Use one-time, monthly or annual frequency. Name multiple expenses alike to group them in Analytics. A same-named budget sets the spending limit for that group.
 3. Select a month with the chevrons. Click the month name to return to today. Scheduled entries are computed for each month even when the app is closed. Editing changes a whole series. To change only one occurrence, skip that month and add a one-time amount.
 4. For unpaid commitments use Bills & loans. Marking one paid posts it to expenses. Do not also enter it as an expense. Keep loan principal current manually. A 31st due date moves to the last day of shorter months. Calendar and overdue reminders appear inside the app.
-5. The dashboard uses full-month income and expenses, including recurring amounts. Future months are projections. Available to spend subtracts expenses, unpaid scheduled bills and the monthly savings reserve. It excludes later dated income in the current month. It does not reserve unused category budgets. The per-day estimate includes today.
+5. Available to spend starts with this month’s funds and subtracts expenses, unpaid scheduled bills and the monthly savings reserve. It includes amounts you can spend inside your category budgets. The per-day estimate includes today. Future expenses are projections. Monthly pay that has not reached its credit date is excluded.
 6. Goal allocations and personal lending balances are separate from cash flow. Update the saved amount, outstanding principal and cumulative repayments as they change. These are current values, not historical snapshots. Set up an Emergency goal to measure its coverage against monthly essentials.
 7. The simulator compares a purchase and signed changes in monthly income and expenses against a constant monthly surplus. Estimates assume no growth or interest on savings. Reports exports Excel, CSV and PDF into Reports. Re-exporting the same period replaces its reports.
 

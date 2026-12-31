@@ -43,7 +43,7 @@ const TYPES: [&[&str]; 12] = [
     &["Income"],
     &["Expense"],
     &["Budget"],
-    &["Goal", "Emergency"],
+    &["Goal", "Emergency", "Saving"],
     &["Bill", "Subscription", "Loan"],
     &["Lent", "Borrowed"],
     &[],
@@ -305,11 +305,19 @@ impl App {
             self.all_entries = !item.active(self.m);
             self.entry_search.clear();
         }
-        self.msg = format!(
-            "Saved to {}  ·  {}",
-            NAV[board],
-            date(self.m).format("%b %Y")
-        );
+        self.msg = if item.kind == "Income" && !item.posted(self.m) {
+            format!(
+                "Scheduled in Income  ·  {} {}",
+                item.day.min(days(self.m)),
+                date(self.m).format("%b %Y")
+            )
+        } else {
+            format!(
+                "Saved to {}  ·  {}",
+                NAV[board],
+                date(self.m).format("%b %Y")
+            )
+        };
     }
     fn cash(&self, v: i64) -> String {
         if self.private {
@@ -654,6 +662,14 @@ impl App {
                         }
                     });
                 }
+                #[cfg(windows)]
+                if !self.dialog_open()
+                    && self.restore.is_none()
+                    && !self.broken
+                    && !self.all_entries
+                {
+                    self.salary_notice(ui);
+                }
                 let _page_output = ScrollArea::vertical()
                     .id_salt(("page", self.page, self.all_entries))
                     .enable_scrolling(!self.dialog_open())
@@ -700,6 +716,8 @@ impl App {
 #[cfg(windows)]
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, f: &mut eframe::Frame) {
+        // An app left open overnight must refresh on payday and at month close.
+        ctx.request_repaint_after(std::time::Duration::from_secs(60));
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         if let Ok(h) = f.window_handle() {
             if let RawWindowHandle::Win32(w) = h.as_raw() {
@@ -886,7 +904,9 @@ fn edit_income_with_month_picker() {
     click(&mut app, "Remove");
     click(&mut app, "Skip this month only");
     assert_eq!(app.b.totals(app.m).income, 0);
-    assert_eq!(app.b.totals(app.m + 1).income, 1200000);
+    // A skipped payday leaves the next scheduled occurrence intact, but
+    // it is counted only when that date arrives.
+    assert_eq!(app.b.totals_at(app.m + 1, date(app.m + 2)).income, 1200000);
     app.page = 0;
     for (text, kind) in [
         ("Set budget", "Budget"),
@@ -894,7 +914,11 @@ fn edit_income_with_month_picker() {
         ("Add bill", "Bill"),
     ] {
         click(&mut app, text);
-        assert_eq!(app.draft.as_ref().unwrap().item.kind, kind);
+        assert_eq!(
+            app.draft.as_ref().map(|e| e.item.kind.as_str()),
+            Some(kind),
+            "Overview control {text}"
+        );
         click(&mut app, "×");
         assert_eq!(app.page, 0);
         assert!(!app.dialog_open());

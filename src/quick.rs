@@ -282,13 +282,8 @@ impl App {
                     let t = b.totals(m);
                     pair(ui, "This month", &money(sum), true);
                     pair(ui, "Share of expenses", &percent(sum, t.spent), false);
-                    pair(
-                        ui,
-                        "Savings without these costs",
-                        &money(t.net() + sum),
-                        false,
-                    );
-                    pair(ui, "Actual monthly savings", &money(t.net()), false);
+                    pair(ui, "Funds for this month", &money(t.funds()), false);
+                    pair(ui, "Actual monthly savings", &money(t.saved()), false);
                     if b.target > 0 {
                         pair(ui, "Estimated target date", &b.target_date(m), true);
                     }

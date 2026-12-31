@@ -1,6 +1,189 @@
 use super::*;
 use chrono::Datelike;
 impl App {
+    #[cfg(windows)]
+    pub(super) fn salary_notice(&mut self, ui: &mut Ui) {
+        if self.page == 11 {
+            return;
+        }
+        let Some((index, credit)) = self.b.payday(chrono::Local::now().date_naive()) else {
+            return;
+        };
+        let item = &self.b.rows[index];
+        let budget_month = credit + i32::from(item.for_next_month());
+        let mut plan = false;
+        let mut dismiss = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{} credited on {} {}  ·  {}",
+                    item.name,
+                    item.day.clamp(1, days(credit)),
+                    date(credit).format("%b %Y"),
+                    money(item.amount)
+                ))
+                .color(accent(ui))
+                .strong(),
+            );
+            caption(ui, "Scheduled entry. Check your bank to confirm.");
+            plan = action(
+                ui,
+                &format!("Set up {} budget", date(budget_month).format("%b")),
+            );
+            dismiss = link(ui, "Dismiss");
+        });
+        if plan || dismiss {
+            let mut book = self.b.clone();
+            book.rows[index].acknowledged_payday = credit;
+            if self.commit(book) {
+                self.msg.clear();
+                if plan {
+                    self.page = 3;
+                    self.m = budget_month;
+                    self.add_item("Budget");
+                }
+            }
+        }
+    }
+
+    fn income_timing(&self, ui: &mut Ui, t: &Totals) {
+        if t.held_for_next == 0
+            && t.carried_in == 0
+            && !self
+                .b
+                .rows
+                .iter()
+                .any(|r| r.kind == "Income" && r.every == 1 && r.active(self.m))
+        {
+            return;
+        }
+        card(ui, |ui| {
+            title(ui, "Pay schedule");
+            if t.carried_in > 0 {
+                row(
+                    ui,
+                    &format!("From {} for this month", label(self.m - 1)),
+                    &money(t.carried_in),
+                );
+            }
+            if t.held_for_next > 0 {
+                row(
+                    ui,
+                    &format!("Set aside for {}", label(self.m + 1)),
+                    &money(t.held_for_next),
+                );
+            }
+            for r in self.b.rows.iter().filter(|r| {
+                r.kind == "Income" && r.every == 1 && r.active(self.m) && !r.posted(self.m)
+            }) {
+                row(
+                    ui,
+                    &format!("{} · scheduled", r.name),
+                    &format!(
+                        "{} {}",
+                        r.day.clamp(1, days(self.m)),
+                        date(self.m).format("%b %Y")
+                    ),
+                );
+            }
+            caption(ui, "Monthly pay appears in received income on payday. Use All entries to change a schedule.");
+        });
+    }
+
+    fn budget_funding(&self, ui: &mut Ui, t: &Totals) {
+        card(ui, |ui| {
+            title(ui, &format!("Funds for {}", label(self.m)));
+            row(
+                ui,
+                &format!("Pay from {}", label(self.m - 1)),
+                &money(t.carried_in),
+            );
+            row(
+                ui,
+                "Income for this month",
+                &money(t.income - t.held_for_next),
+            );
+            let free = t.net() - t.due - self.b.reserve_left(self.m) - t.unused_limits;
+            row(
+                ui,
+                if free < 0 {
+                    "Shortfall after bills and savings"
+                } else {
+                    "Still available to budget"
+                },
+                &money(free.abs()),
+            );
+            row(
+                ui,
+                if self.m < now() {
+                    "Unused budget added to savings"
+                } else {
+                    "To savings at month-end if unspent"
+                },
+                &money(t.funded_remainder()),
+            );
+            caption(
+                ui,
+                "Only money left after spending and outstanding bills can roll into savings.",
+            );
+        });
+    }
+
+    fn personal_savings(&mut self, ui: &mut Ui, t: &Totals) {
+        card(ui, |ui| {
+            if header_line(ui, "Personal savings", "Add savings") {
+                self.add_item("Saving");
+            }
+            ui.horizontal_wrapped(|ui| {
+                caption(ui, format!("Opening savings  ·  {}", money(self.b.opening)));
+                if link(ui, "Edit opening savings") {
+                    self.start_setup();
+                }
+            });
+            for i in 0..self.b.rows.len() {
+                let r = &self.b.rows[i];
+                if r.kind != "Saving" || !r.active(self.m) {
+                    continue;
+                }
+                let item = r.clone();
+                let response = ui.push_id(("saving", i), |ui| {
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(&item.name);
+                        caption(
+                            ui,
+                            format!("{}  ·  {}", money(item.amount), label(item.start)),
+                        );
+                        self.entry_actions(ui, i, &item);
+                    });
+                    if !item.note.is_empty() {
+                        caption(ui, &item.note);
+                    }
+                });
+                self.reveal_saved(i, &response.response);
+            }
+            ui.separator();
+            if self.m == now() {
+                let previous = self.b.totals(now() - 1);
+                row(
+                    ui,
+                    &format!("{} budget saved", label(now() - 1)),
+                    &money(previous.funded_remainder()),
+                );
+            }
+            row(
+                ui,
+                if self.m < now() {
+                    "Unused budget included in savings"
+                } else {
+                    "Pending at month-end"
+                },
+                &money(t.funded_remainder()),
+            );
+            caption(ui, "Personal savings count once. Goals earmark part of your total. Unspent budget money joins savings after the month closes.");
+        });
+    }
+
     pub fn add_item(&mut self, k: &str) {
         let mut e = Edit::new(
             Item {
@@ -31,6 +214,7 @@ impl App {
         let f = &mut e.fields;
         let (name, hint) = match r.kind.as_str() {
             "Income" => ("Source", "Salary, freelance work…"),
+            "Saving" => ("Savings name", "Cash at home, fixed deposit…"),
             "Expense" => ("Category", "Food, rent, transport…"),
             "Budget" => ("Expense category", "Match an expense name"),
             "Goal" | "Emergency" => ("Goal name", "New laptop"),
@@ -53,6 +237,12 @@ impl App {
                 "0.00",
             );
         });
+        if r.kind == "Saving" {
+            month_field(ui, "Saved since", &mut f[4], false);
+            input(ui, "Notes (optional)", &mut r.note, "Add a note");
+            caption(ui, "Add money you already had outside this tracker. Leave out amounts already included in opening savings or income.");
+            return;
+        }
         if r.target() || r.kind == "Loan" {
             ui.columns(2, |cols| {
                 input(
@@ -95,7 +285,14 @@ impl App {
                 ui.columns(2, |cols| {
                     let c = &mut cols[0];
                     c.spacing_mut().item_spacing.y = 6.;
-                    caption(c, "Day of month");
+                    caption(
+                        c,
+                        if r.kind == "Income" {
+                            "Credit day"
+                        } else {
+                            "Day of month"
+                        },
+                    );
                     let limit = parse(&f[4]).map(days).unwrap_or(31);
                     let max = if r.every == 0 { limit } else { 31 };
                     r.day = r.day.min(max);
@@ -130,6 +327,20 @@ impl App {
                         &mut r.method,
                         "Bank transfer, cash, UPI…",
                     );
+                });
+            }
+        }
+        if r.kind == "Income" {
+            let next = r.for_next_month();
+            if switch(ui, "Use for next month’s budget", next) {
+                r.spend_next = Some(!next);
+            }
+            if r.every == 1 {
+                ui.horizontal_wrapped(|ui| {
+                    if link(ui, "Use month-end") {
+                        r.day = 31;
+                    }
+                    caption(ui, "Day 31 always uses the last day of the month.");
                 });
             }
         }
@@ -265,6 +476,9 @@ impl App {
                     if item.end > 0 {
                         info.push_str(&format!(" – {}", date(item.end).format("%b %Y")));
                     }
+                    if item.for_next_month() {
+                        info.push_str("  ·  Funds next month");
+                    }
                     if item.kind == "Loan" && item.extra == 0 {
                         info.push_str("  ·  No outstanding principal");
                     }
@@ -323,7 +537,11 @@ impl App {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.active(self.m) && TYPES[self.page].contains(&r.kind.as_str()))
+            .filter(|(_, r)| {
+                TYPES[self.page].contains(&r.kind.as_str())
+                    && r.kind != "Saving"
+                    && r.posted(self.m)
+            })
             .map(|(i, r)| (i, r.clone()))
             .collect();
         let sum = |k: &str| {
@@ -346,7 +564,7 @@ impl App {
             .sum::<i64>();
         let metrics = match self.page {
             1 => [
-                ("Total income", money(t.income)),
+                ("Income received", money(t.income)),
                 ("Recurring", money(recurring)),
                 ("One-time", money(t.income - recurring)),
             ],
@@ -396,6 +614,12 @@ impl App {
         };
         if self.page != 9 {
             stats(ui, &metrics);
+        }
+        match self.page {
+            1 => self.income_timing(ui, &t),
+            3 => self.budget_funding(ui, &t),
+            4 => self.personal_savings(ui, &t),
+            _ => {}
         }
         let (name, cta, help) = match self.page {
             1 => (
@@ -448,7 +672,11 @@ impl App {
                     if action(ui, cta) {
                         self.add_item(TYPES[self.page][0]);
                     }
-                    for &k in TYPES[self.page].iter().skip(1) {
+                    for &k in TYPES[self.page]
+                        .iter()
+                        .skip(1)
+                        .filter(|&&kind| kind != "Saving")
+                    {
                         if secondary(
                             ui,
                             match k {
@@ -469,14 +697,18 @@ impl App {
                     .b
                     .rows
                     .iter()
-                    .any(|r| TYPES[self.page].contains(&r.kind.as_str()))
+                    .any(|r| r.kind != "Saving" && TYPES[self.page].contains(&r.kind.as_str()))
                 {
                     caption(
                         ui,
-                        format!(
-                            "No entries for {}. Choose All entries to see other months.",
-                            label(self.m)
-                        ),
+                        if self.page == 1 {
+                            format!("No income received in {}. Choose All entries for scheduled income.",label(self.m))
+                        } else {
+                            format!(
+                                "No entries for {}. Choose All entries to see other months.",
+                                label(self.m)
+                            )
+                        },
                     );
                 } else {
                     empty(
@@ -565,6 +797,9 @@ impl App {
                         })
                     } else if !r.target() && !r.debt() && r.kind != "Wish" {
                         details.push("One-time".to_string());
+                    }
+                    if r.for_next_month() {
+                        details.push(format!("Funds {}", label(self.m + 1)));
                     }
                     if r.due() || r.debt() {
                         details.push(r.kind.clone());
@@ -760,7 +995,13 @@ impl App {
                 || r.debt() && r.end == m && r.remaining() > 0
             {
                 let paid = r.paid.contains(&m);
-                let status = if paid {
+                let status = if r.kind == "Income" && r.every == 1 {
+                    if r.posted(m) {
+                        "Credited"
+                    } else {
+                        "Scheduled"
+                    }
+                } else if paid {
                     "Paid"
                 } else if r.due() && m == now() && d < day() {
                     "Overdue"
@@ -909,12 +1150,14 @@ impl App {
         let y = self.m / 12 * 12;
         let mut a = 0;
         let mut e = 0;
+        let mut saved = 0;
         let mut subs = 0;
         let totals: Vec<_> = (y..y + 12)
             .map(|m| {
                 let t = self.b.totals(m);
                 a += t.income;
                 e += t.spent;
+                saved += t.saved();
                 subs += t.subs;
                 t
             })
@@ -924,7 +1167,7 @@ impl App {
             &[
                 ("Annual income", money(a)),
                 ("Annual expenses", money(e)),
-                ("Annual savings", money(a - e)),
+                ("Annual savings", money(saved)),
             ],
         );
         card(ui, |ui| {
@@ -968,7 +1211,7 @@ impl App {
                         "Expenses".into(),
                         "Savings".into(),
                     ),
-                    13 => ("Total".into(), money(a), money(e), money(a - e)),
+                    13 => ("Total".into(), money(a), money(e), money(saved)),
                     _ => {
                         let t = &totals[i - 1];
                         let k = y + i as i32 - 1;
@@ -982,7 +1225,7 @@ impl App {
                                 .to_string(),
                             money(t.income),
                             money(t.spent),
-                            money(t.net()),
+                            money(t.saved()),
                         )
                     }
                 };
@@ -1022,7 +1265,7 @@ impl App {
             caption(
                 ui,
                 format!(
-                    "{} paid in subscriptions. Future months include scheduled amounts.",
+                    "{} paid in subscriptions. Income follows payday. Savings use the spending month and include personal deposits. Future expenses are projections.",
                     money(subs)
                 ),
             );

@@ -25,6 +25,12 @@
 
 After installation, open **My Finance** from the Start menu. You can delete the downloaded installer.
 
+## Plan around payday
+
+If December’s salary pays for January, select **Monthly → Use month-end** in Income. Leave **Use for next month’s budget** on. The app counts your salary on its scheduled date and offers to set up January’s budget. This reminder uses the schedule you entered. The app has no bank connection.
+
+In **Savings & goals**, choose **Edit opening savings** for your starting balance or **Add savings** for money you’ve saved separately. Unspent category money moves into savings when the month closes. [See how the amounts are calculated](docs/guide.md#salary-and-savings).
+
 ## Find any entry
 
 Choose **All entries** on Overview to search every board and month. On an individual board like Income or Budgets, the same button searches just that board. Select a month link to open the entry in context.

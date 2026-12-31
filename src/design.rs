@@ -508,7 +508,7 @@ impl App {
     }
     pub fn dashboard(&mut self, ui: &mut Ui) {
         let h = ui.ctx().screen_rect().height();
-        let compact = h < 720.;
+        let compact = ui.clip_rect().height() < 660.;
         ui.spacing_mut().item_spacing.y = if compact { 5. } else { 10. };
         let t = self.b.totals(self.m);
         let bal = self.b.balance(self.m);
@@ -589,7 +589,7 @@ impl App {
         for (i, (title, value, page)) in [
             ("Income", t.income, 1),
             ("Expenses", t.spent, 2),
-            ("Monthly savings", t.net(), 8),
+            ("Monthly savings", t.saved(), 8),
         ]
         .iter()
         .enumerate()
@@ -611,7 +611,7 @@ impl App {
             let available = w - pad - gap;
             let side = if i == 2 {
                 if w > 218. {
-                    percent(t.net(), t.income)
+                    percent(t.saved() - t.deposits, t.funds())
                 } else {
                     String::new()
                 }
@@ -670,6 +670,26 @@ impl App {
         ui.add_space(if compact { 0. } else { 8. });
         if header_line(ui, "Monthly plan", "+ Quick Spend") {
             self.quick_start();
+        }
+        if t.carried_in > 0 {
+            caption(
+                ui,
+                format!(
+                    "{} from {} funds this month.",
+                    money(t.carried_in),
+                    label(self.m - 1)
+                ),
+            );
+        }
+        if t.held_for_next > 0 {
+            caption(
+                ui,
+                format!(
+                    "{} of this month’s income is set aside for {}.",
+                    money(t.held_for_next),
+                    label(self.m + 1)
+                ),
+            );
         }
         ui.add_space(4.);
         let has_goals = self.b.rows.iter().any(|r| r.target() && r.active(self.m));
@@ -791,7 +811,7 @@ impl App {
                 }
             }
             if i == 9 {
-                res.on_hover_text(format!("Income less expenses, unpaid bills ({}) and remaining monthly savings contribution ({}). Excludes income dated later this month.",self.cash(t.due),self.cash(self.b.reserve_left(self.m))));
+                res.on_hover_text(format!("This month’s funds ({}) less expenses, unpaid bills ({}) and the savings reserve ({}).", self.cash(t.funds()),self.cash(t.due),self.cash(self.b.reserve_left(self.m))));
             }
         }
     }

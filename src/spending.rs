@@ -221,7 +221,7 @@ impl Book {
         let other: i64 = budgets.values().map(|x| (*x).max(0)).sum();
         let reserve = self.reserve_left(m);
         let cash = self.available(m) + reserve;
-        let liquid = (self.balance(m - 1) + cash).max(0);
+        let liquid = (self.balance(m - 1) + self.totals(m).deposits + cash).max(0);
         let goals: i64 = self
             .rows
             .iter()
@@ -307,7 +307,7 @@ impl Book {
         for k in m - 5..=m {
             let t = self.totals(k);
             let one = self.unexpected(k);
-            if t.income + t.spent - one + t.due > 0 {
+            if t.funds() + t.spent - one + t.due > 0 {
                 sum += t.net() + one - t.due;
                 count += 1;
             }
