@@ -1,0 +1,12 @@
+/target/
+*.exe
+*.pdb
+*.lnk
+*.startup
+.env*
+/.idea/
+/.vscode/
+/Finance.json
+/History/
+/Reports/
+/Backups/
