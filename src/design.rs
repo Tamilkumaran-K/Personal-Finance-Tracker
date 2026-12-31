@@ -376,6 +376,8 @@ impl App {
                             }
                             if res.clicked() {
                                 self.page = i;
+                                self.all_entries = false;
+                                self.entry_search.clear();
                                 self.draft = None;
                                 self.msg.clear();
                                 self.pin.clear();
@@ -386,17 +388,21 @@ impl App {
     }
     pub fn header(&mut self, ui: &mut Ui) {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.), Sense::hover());
+        let switch = self.page == 0 || !TYPES[self.page].is_empty();
+        let inline = switch && r.width() >= 690.;
+        let show_month = self.page != 11 && !self.all_entries;
+        let controls = if show_month { 311. } else { 92. };
         fit(
             ui,
             r.left_center(),
             Align2::LEFT_CENTER,
             NAV[self.page],
-            r.width() - if self.page != 11 { 311. } else { 92. },
+            r.width() - controls - if inline { 132. } else { 0. },
             if r.width() < 620. { 20. } else { 27. },
             ink(ui),
         );
         let mut edge = r.right();
-        if self.page != 11 {
+        if show_month {
             let d = Rect::from_center_size(pos2(edge - 107., r.center().y), vec2(214., 40.));
             ui.painter()
                 .rect_stroke(d, 9., Stroke::new(1., tone(ui, 50)), StrokeKind::Inside);
@@ -469,6 +475,30 @@ impl App {
                 }
             }
             edge -= 42.;
+        }
+        if switch && !self.private {
+            let name = if self.all_entries {
+                "This month"
+            } else {
+                "All entries"
+            };
+            let button = Button::new(RichText::new(name).color(accent(ui)).size(14.))
+                .fill(tone(ui, 34))
+                .stroke(Stroke::new(1.0_f32, tone(ui, 57)))
+                .corner_radius(8.);
+            let response = if inline {
+                let rect = Rect::from_center_size(
+                    pos2(r.right() - controls - 66., r.center().y),
+                    vec2(116., 38.),
+                );
+                ui.put(rect, button)
+            } else {
+                ui.add_sized([ui.available_width(), 34.], button)
+            };
+            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                self.all_entries = !self.all_entries;
+                self.entry_search.clear();
+            }
         }
         ui.add_space(if ui.ctx().screen_rect().height() < 720. {
             1.

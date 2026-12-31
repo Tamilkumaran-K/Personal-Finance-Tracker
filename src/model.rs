@@ -94,6 +94,17 @@ impl Item {
             }
         }
     }
+    pub fn first_active_month(&self) -> Option<i32> {
+        if self.kind == "Loan" && self.extra == 0 {
+            return self.paid.iter().copied().find(|&m| self.active(m));
+        }
+        // Only skipped occurrences can delay the first scheduled month.
+        let step = self.every.max(1);
+        (self.start..=26411)
+            .step_by(step as usize)
+            .take(self.skip.len() + 1)
+            .find(|&m| self.active(m))
+    }
     pub fn due(&self) -> bool {
         matches!(self.kind.as_str(), "Loan" | "Bill" | "Subscription")
     }

@@ -268,7 +268,8 @@ impl App {
         entry.amount = n;
         let mut b = self.b.preview_base(e.index);
         b.post_quick(entry, e.approved);
-        self.commit(b);
+        let index = b.rows.len() - 1;
+        self.commit_entry(b, index);
     }
     pub(super) fn unexpected_panel(&self, ui: &mut Ui) {
         let b = &self.b;

@@ -84,7 +84,7 @@ impl App {
             self.opened_at = None;
             return;
         }
-        self.saved_at = None;
+        self.saved_notice = None;
         let (icon, heading) = self.dialog_title();
         let removing = self.draft.as_ref().is_some_and(|e| e.remove);
         let setup = self.setup.is_some();
@@ -184,7 +184,7 @@ impl App {
                         let e = self.draft.as_ref().unwrap();
                         ui.add(Label::new(RichText::new(&e.item.name).size(18.)).truncate())
                             .on_hover_text(&e.item.name);
-                        if e.item.every > 0 {
+                        if !self.all_entries && e.item.every > 0 && e.item.active(self.m) {
                             if secondary(ui, "Skip this month only") {
                                 submit = 2;
                             }
@@ -266,8 +266,7 @@ impl App {
         }
         if !self.dialog_open() {
             if submit != 0 && !cancel && !self.msg.is_empty() {
-                self.saved_at = Some(time);
-                self.msg.clear();
+                self.saved_notice = Some((time, std::mem::take(&mut self.msg)));
             }
             self.opened_at = None;
             ctx.memory_mut(|mem| {
@@ -280,25 +279,30 @@ impl App {
 
     // Keep feedback out of the layout so it cannot move the list after saving.
     pub(super) fn save_notice(&mut self, ctx: &Context) {
-        let Some(start) = self.saved_at else {
+        let Some((start, message)) = &self.saved_notice else {
             return;
         };
-        let age = (ctx.input(|i| i.time) - start) as f32;
-        if age >= 1.7 {
-            self.saved_at = None;
+        let age = (ctx.input(|i| i.time) - *start) as f32;
+        if age >= 3.0 {
+            self.saved_notice = None;
             return;
         }
-        let opacity = (age / 0.13).min((1.7 - age) / 0.25).clamp(0., 1.);
-        if age < 0.13 || age > 1.44 {
+        let opacity = (age / 0.13).min((3.0 - age) / 0.25).clamp(0., 1.);
+        if age < 0.13 || age > 2.74 {
             ctx.request_repaint();
         } else {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.45 - age));
+            ctx.request_repaint_after(std::time::Duration::from_secs_f32(2.75 - age));
         }
         let mut paint = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("save-notice")));
         paint.set_opacity(opacity);
+        let font = FontId::proportional(14.);
+        let text_width = paint
+            .layout_no_wrap(message.clone(), font.clone(), Color32::WHITE)
+            .size()
+            .x;
         let rect = Rect::from_center_size(
             ctx.screen_rect().center_bottom() - vec2(0., 37. + opacity * 5.),
-            vec2(208., 42.),
+            vec2(text_width + 64., 42.),
         );
         paint.rect(
             rect,
@@ -320,8 +324,8 @@ impl App {
         paint.text(
             rect.center() + vec2(10., 0.),
             Align2::CENTER_CENTER,
-            "Saved on this laptop",
-            FontId::proportional(14.),
+            message,
+            font,
             Color32::from_gray(237),
         );
     }

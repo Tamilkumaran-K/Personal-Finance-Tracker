@@ -145,6 +145,176 @@ impl App {
             input(ui, "Notes (optional)", &mut r.note, "Add a note");
         }
     }
+    fn entry_actions(&mut self, ui: &mut Ui, index: usize, item: &Item) {
+        let remove = ui
+            .add(
+                Button::new(
+                    RichText::new("Remove")
+                        .size(13.)
+                        .color(design::tone(ui, 165)),
+                )
+                .frame(false),
+            )
+            .clicked();
+        let edit = link(ui, "Edit");
+        if remove || edit {
+            let mut draft = Edit::new(item.clone(), Some(index));
+            draft.remove = remove;
+            self.draft = Some(draft);
+            self.msg.clear();
+        }
+    }
+
+    fn reveal_saved(&mut self, index: usize, response: &Response) {
+        if self.reveal_entry == Some(index) {
+            response.scroll_to_me(None);
+            self.reveal_entry = None;
+        }
+    }
+
+    pub(super) fn entry_list(&mut self, ui: &mut Ui) {
+        let mut jump = None;
+        card(ui, |ui| {
+            title(
+                ui,
+                if self.page == 0 {
+                    "All entries across every board"
+                } else {
+                    "Entries from all months"
+                },
+            );
+            ui.add(
+                TextEdit::singleline(&mut self.entry_search)
+                    .hint_text("Search names, types or notes")
+                    .desired_width(f32::INFINITY)
+                    .margin(Margin::symmetric(12, 10)),
+            );
+            let query = self.entry_search.trim().to_lowercase();
+            let mut items: Vec<_> = self
+                .b
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| self.page == 0 || TYPES[self.page].contains(&r.kind.as_str()))
+                .filter(|(_, r)| {
+                    query.is_empty()
+                        || [&r.name, &r.kind, &r.note]
+                            .iter()
+                            .any(|value| value.to_lowercase().contains(&query))
+                        || (r.quick.is_some() && "quick spend".contains(&query))
+                })
+                .map(|(i, r)| (i, r.clone()))
+                .collect();
+            items.sort_by_key(|(i, r)| (r.start, *i));
+            if items.is_empty() {
+                caption(
+                    ui,
+                    if query.is_empty() {
+                        "No saved entries yet."
+                    } else {
+                        "No matching entries."
+                    },
+                );
+            } else {
+                caption(
+                    ui,
+                    format!(
+                        "{} saved  ·  Newest start month first  ·  Each series appears once",
+                        items.len()
+                    ),
+                );
+            }
+            for (index, item) in items.iter().rev() {
+                let row = ui.push_id(*index, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.;
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let width = ui.available_width();
+                        ui.allocate_ui_with_layout(
+                            vec2(width * 0.58, 23.),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.add(
+                                    Label::new(RichText::new(&item.name).strong().size(17.))
+                                        .truncate(),
+                                )
+                                .on_hover_text(&item.name);
+                            },
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add(Label::new(money(item.amount)).truncate())
+                                .on_hover_text(money(item.amount));
+                        });
+                    });
+                    let schedule = match item.every {
+                        1 => "Monthly",
+                        12 => "Yearly",
+                        _ if item.target() || item.debt() || item.kind == "Wish" => "From",
+                        _ => "One-time",
+                    };
+                    let kind = if item.quick.is_some() {
+                        "Quick Spend"
+                    } else {
+                        &item.kind
+                    };
+                    let mut info = format!(
+                        "{kind}  ·  {}  ·  {}",
+                        schedule,
+                        date(item.start).format("%b %Y")
+                    );
+                    if item.end > 0 {
+                        info.push_str(&format!(" – {}", date(item.end).format("%b %Y")));
+                    }
+                    if item.kind == "Loan" && item.extra == 0 {
+                        info.push_str("  ·  No outstanding principal");
+                    }
+                    if !item.note.is_empty() {
+                        info.push_str(&format!("  ·  {}", item.note));
+                    }
+                    let line = |ui: &mut Ui| {
+                        ui.add(
+                            Label::new(RichText::new(&info).size(14.).color(design::tone(ui, 177)))
+                                .truncate(),
+                        )
+                        .on_hover_text(&info);
+                    };
+                    let stacked = ui.available_width() < 620.;
+                    if stacked {
+                        line(ui);
+                    }
+                    ui.horizontal(|ui| {
+                        if !stacked {
+                            ui.allocate_ui_with_layout(
+                                vec2(ui.available_width() - 280., 24.),
+                                Layout::left_to_right(Align::Center),
+                                line,
+                            );
+                        }
+                        if let (Some(page), Some(month)) =
+                            (board_for(&item.kind), item.first_active_month())
+                        {
+                            if link(ui, &format!("View {}", date(month).format("%b %Y"))) {
+                                jump = Some((*index, page, month));
+                            }
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            self.entry_actions(ui, *index, item);
+                        });
+                    });
+                });
+                self.reveal_saved(*index, &row.response);
+            }
+        });
+        if let Some((index, page, month)) = jump {
+            self.reveal_entry = Some(index);
+            self.page = page;
+            self.m = month;
+            self.all_entries = false;
+            self.entry_search.clear();
+            ui.ctx().request_repaint();
+        }
+    }
+
     pub fn records(&mut self, ui: &mut Ui) {
         let t = self.b.totals(self.m);
         let total = self.b.balance(self.m);
@@ -295,23 +465,38 @@ impl App {
                 });
             });
             if rows.is_empty() && !(self.page == 2 && t.spent > 0) {
-                empty(
-                    ui,
-                    self.page,
-                    match self.page {
-                        1 => "No income recorded",
-                        2 => "No direct expenses",
-                        3 => "No budget set",
-                        4 => "No goals yet",
-                        5 => "No payments scheduled",
-                        6 => "No personal loans",
-                        _ => "Your wishlist is empty",
-                    },
-                    help,
-                );
+                if self
+                    .b
+                    .rows
+                    .iter()
+                    .any(|r| TYPES[self.page].contains(&r.kind.as_str()))
+                {
+                    caption(
+                        ui,
+                        format!(
+                            "No entries for {}. Choose All entries to see other months.",
+                            label(self.m)
+                        ),
+                    );
+                } else {
+                    empty(
+                        ui,
+                        self.page,
+                        match self.page {
+                            1 => "No income recorded",
+                            2 => "No direct expenses",
+                            3 => "No budget set",
+                            4 => "No goals yet",
+                            5 => "No payments scheduled",
+                            6 => "No personal loans",
+                            _ => "Your wishlist is empty",
+                        },
+                        help,
+                    );
+                }
             }
             for (i, r) in &rows {
-                ui.push_id(*i, |ui| {
+                let entry = ui.push_id(*i, |ui| {
                     ui.separator();
                     ui.horizontal(|ui| {
                         let w = ui.available_width();
@@ -327,26 +512,7 @@ impl App {
                             },
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    Button::new(
-                                        RichText::new("Remove")
-                                            .size(13.)
-                                            .color(design::tone(ui, 165)),
-                                    )
-                                    .frame(false),
-                                )
-                                .clicked()
-                            {
-                                let mut e = Edit::new(r.clone(), Some(*i));
-                                e.remove = true;
-                                self.draft = Some(e);
-                                self.msg.clear();
-                            }
-                            if link(ui, "Edit") {
-                                self.draft = Some(Edit::new(r.clone(), Some(*i)));
-                                self.msg.clear()
-                            }
+                            self.entry_actions(ui, *i, r);
                             ui.add(
                                 Label::new(RichText::new(money(r.amount)).size(if w < 580. {
                                     15.
@@ -397,6 +563,8 @@ impl App {
                         } else {
                             "Yearly".to_string()
                         })
+                    } else if !r.target() && !r.debt() && r.kind != "Wish" {
+                        details.push("One-time".to_string());
                     }
                     if r.due() || r.debt() {
                         details.push(r.kind.clone());
@@ -499,6 +667,7 @@ impl App {
                         });
                     }
                 });
+                self.reveal_saved(*i, &entry.response);
             }
             if self.page == 2 {
                 for r in self
@@ -517,7 +686,7 @@ impl App {
             if !paid.remove(&self.m) {
                 paid.insert(self.m);
             }
-            self.commit(b)
+            self.commit(b);
         }
         match self.page {
             1 | 2 if !rows.is_empty() || self.page == 2 && t.spent > 0 => card(ui, |ui| {

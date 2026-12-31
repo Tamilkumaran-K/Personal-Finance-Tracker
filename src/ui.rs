@@ -9,6 +9,9 @@ use components::*;
 mod charts;
 #[path = "design.rs"]
 pub mod design;
+#[cfg(all(windows, test))]
+#[path = "entry_tests.rs"]
+mod entry_tests;
 #[path = "pages.rs"]
 mod pages;
 #[cfg(windows)]
@@ -49,6 +52,9 @@ const TYPES: [&[&str]; 12] = [
     &[],
     &[],
 ];
+fn board_for(kind: &str) -> Option<usize> {
+    TYPES.iter().position(|kinds| kinds.contains(&kind))
+}
 fn accent(_: &Ui) -> Color32 {
     Color32::from_rgb(222, 199, 161)
 }
@@ -188,7 +194,10 @@ pub struct App {
     draft: Option<Edit>,
     setup: Option<[String; 4]>,
     opened_at: Option<f64>,
-    saved_at: Option<f64>,
+    saved_notice: Option<(f64, String)>,
+    reveal_entry: Option<usize>,
+    all_entries: bool,
+    entry_search: String,
     config: [String; 4],
     sim: [String; 3],
     calc: [String; 3],
@@ -225,7 +234,10 @@ impl App {
             draft: None,
             setup: None,
             opened_at: None,
-            saved_at: None,
+            saved_notice: None,
+            reveal_entry: None,
+            all_entries: false,
+            entry_search: String::new(),
             config: Default::default(),
             calc: Default::default(),
             sim: ["0".into(), "0".into(), "0".into()],
@@ -247,29 +259,57 @@ impl App {
         ]
         .map(dec)
     }
-    fn commit(&mut self, b: Book) {
+    fn commit(&mut self, b: Book) -> bool {
         if self.broken && self.restore.is_none() {
             self.msg = "Restore a valid backup first".into();
-            return;
+            return false;
         }
         if fs::read(self.dir.join("Finance.json")).ok() != self.last {
             self.msg =
                 "The file changed outside this window. Reopen My Finance before saving.".into();
-            return;
+            return false;
         }
         match save(&self.dir, &b) {
             Ok(()) => {
                 self.last = serde_json::to_vec_pretty(&b).ok();
                 self.b = b;
+                self.reveal_entry = None;
                 self.broken = false;
                 self.sync();
                 self.msg = "Saved on this laptop".into();
                 self.setup = None;
                 self.draft = None;
-                self.restore = None
+                self.restore = None;
+                true
             }
-            Err(e) => self.msg = format!("Save failed. {e}"),
+            Err(e) => {
+                self.msg = format!("Save failed. {e}");
+                false
+            }
         }
+    }
+    // Change the view only after the write succeeded. A recurring entry edited
+    // in a later month should keep that month unless it no longer applies.
+    fn commit_entry(&mut self, book: Book, index: usize) {
+        if !self.commit(book) {
+            return;
+        }
+        let item = &self.b.rows[index];
+        let board = board_for(&item.kind).unwrap_or(self.page);
+        if !item.active(self.m) {
+            self.m = item.first_active_month().unwrap_or(item.start);
+        }
+        self.reveal_entry = Some(index);
+        if self.all_entries {
+            self.page = board;
+            self.all_entries = !item.active(self.m);
+            self.entry_search.clear();
+        }
+        self.msg = format!(
+            "Saved to {}  ·  {}",
+            NAV[board],
+            date(self.m).format("%b %Y")
+        );
     }
     fn cash(&self, v: i64) -> String {
         if self.private {
@@ -291,11 +331,14 @@ impl App {
             }
             match e.read() {
                 Ok(item) => {
+                    let index = e.index.unwrap_or(b.rows.len());
                     if let Some(i) = e.index {
                         b.rows[i] = item
                     } else {
                         b.rows.push(item)
                     }
+                    self.commit_entry(b, index);
+                    return;
                 }
                 Err(err) => {
                     self.msg = err;
@@ -463,13 +506,13 @@ impl App {
                     if switch(ui, "Unlock with Windows Hello", self.b.hello) {
                         let mut b = self.b.clone();
                         b.hello = !b.hello;
-                        self.commit(b)
+                        self.commit(b);
                     }
                     if secondary(ui, "Remove screen PIN") {
                         let mut b = self.b.clone();
                         b.pin.clear();
                         b.hello = false;
-                        self.commit(b)
+                        self.commit(b);
                     }
                 }
             });
@@ -527,7 +570,7 @@ impl App {
             if let Some(b) = self.restore.clone() {
                 ui.label(format!("{} entries. Replace current data?", b.rows.len()));
                 if action(ui, "Restore and replace") {
-                    self.commit(b)
+                    self.commit(b);
                 }
                 if secondary(ui, "Cancel restore") {
                     self.restore = None
@@ -538,6 +581,7 @@ impl App {
     fn view(&mut self, ctx: &Context) {
         design::style(ctx);
         if self.broken {
+            self.all_entries = false;
             self.page = 11;
             self.draft = None;
             self.setup = None;
@@ -611,11 +655,15 @@ impl App {
                     });
                 }
                 let _page_output = ScrollArea::vertical()
-                    .id_salt(("page", self.page))
+                    .id_salt(("page", self.page, self.all_entries))
                     .enable_scrolling(!self.dialog_open())
                     .show(ui, |ui| {
                         ui.set_width((ui.available_width() - 10.).max(1.));
                         ui.spacing_mut().item_spacing = vec2(18., 18.);
+                        if self.all_entries {
+                            self.entry_list(ui);
+                            return;
+                        }
                         match self.page {
                             0 => self.dashboard(ui),
                             7 => self.calendar(ui),
@@ -734,6 +782,17 @@ fn render_screens() {
         app.opened_at = None;
         for i in 0..NAV.len() {
             app.page = i;
+            if i == 0 || !TYPES[i].is_empty() {
+                app.all_entries = true;
+                let _ = ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h))),
+                        ..Default::default()
+                    },
+                    |ctx| app.view(ctx),
+                );
+                app.all_entries = false;
+            }
             let out = ctx.run(
                 RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h))),
